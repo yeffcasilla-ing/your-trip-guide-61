@@ -1,0 +1,60 @@
+name: CI & Release (React / TypeScript / TanStack Start)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout cÃ³digo fuente
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Verificar tipos TypeScript
+        run: npx tsc --noEmit
+
+      - name: Compilar build de producciÃ³n (Node Server)
+        env:
+          NITRO_PRESET: node-server
+        run: npm run build
+
+      - name: Empaquetar producciÃ³n y generar SHA256
+        run: |
+          TAG="${GITHUB_REF_NAME:-ci-build}"
+          mkdir -p dist/artifacts dist/stage
+          cp -r .output dist/stage/
+          (cd dist/stage && zip -r "../artifacts/your-trip-guide-61-${TAG}-web-production.zip" .output)
+          (cd dist/artifacts && sha256sum *.zip > SHA256SUMS.txt)
+
+      - name: Subir artefactos descargables
+        uses: actions/upload-artifact@v4
+        with:
+          name: your-trip-guide-61-production
+          path: dist/artifacts/*
+
+      - name: Publicar GitHub Release en tags v*
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
+            echo "Release ${{ github.ref_name }} ya existe; se conservan los artefactos publicados y quedan disponibles también en Actions Artifacts."
+          else
+            gh release create "${{ github.ref_name }}" dist/artifacts/* --title "${{ github.ref_name }}" --generate-notes
+          fi
